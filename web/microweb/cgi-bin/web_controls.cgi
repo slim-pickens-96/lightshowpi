@@ -20,6 +20,21 @@ from time import sleep
 
 
 cgitb.enable()  # for troubleshooting
+# Guard the HTTP response from stray child output. The web server leaves
+# the request socket open as a duplicate fd (> 2) in this CGI child, and a
+# forked descendant can write the show's PID into the response through it,
+# ahead of Content-type, which makes browsers show a blank page even though
+# the show starts. Close every fd > 2 first (that kills the duplicate
+# socket fd), then point fd 1 at /dev/null while we spawn children, and
+# restore fd 1 just before printing the response.
+import os as _os
+_os.closerange(3, 1024)
+import sys as _sys
+_sys.stdout.flush()
+_real_stdout_fd = _os.dup(1)
+_devnull_fd = _os.open(_os.devnull, _os.O_WRONLY)
+_os.dup2(_devnull_fd, 1)
+
 form = cgi.FieldStorage()
 message = form.getvalue("message", "")
 
@@ -74,27 +89,31 @@ if message:
             volume = str(int(volume) + 5)
         os.system(HOME_DIR + '/bin/vol ' + volume)
     if message == "On":
-        os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-        os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
+        os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+        os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
         os.system(PYTHON + " ${SYNCHRONIZED_LIGHTS_HOME}/py/hardware_controller.py " + config_param + "--state=on")
     if message == "Off":
-        os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-        os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
+        os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+        os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
         os.system(PYTHON + " ${SYNCHRONIZED_LIGHTS_HOME}/py/hardware_controller.py " + config_param + "--state=off")
         sleep(2)
     if message == "Next" and lightshowmode == "playlist":
-        os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
+        os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
         sleep(1)
     if message == "Next" and lightshowmode == "stream-in" and lightshowstc == "pianobar":
         os.system('echo -n "n" > /root/.config/pianobar/ctl')
         sleep(1)
     if message == "Start":
-        os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-        os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
-        os.popen("${SYNCHRONIZED_LIGHTS_HOME}/bin/play_sms " + config_param + "&")
-        os.popen("${SYNCHRONIZED_LIGHTS_HOME}/bin/check_sms " + config_param + "&")
+        os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+        os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
+        subprocess.Popen([os.path.expandvars("${SYNCHRONIZED_LIGHTS_HOME}/bin/play_sms")] + config_param.split(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        subprocess.Popen([os.path.expandvars("${SYNCHRONIZED_LIGHTS_HOME}/bin/check_sms")] + config_param.split(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
         sleep(1)
 
+
+os.dup2(_real_stdout_fd, 1)
+os.close(_devnull_fd)
+os.close(_real_stdout_fd)
 print ("Content-type: text/html")
 print
 

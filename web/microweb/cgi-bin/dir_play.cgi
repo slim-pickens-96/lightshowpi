@@ -18,6 +18,21 @@ import mutagen
 import re
 import shlex
 from time import sleep
+# Guard the HTTP response from stray child output. The web server leaves
+# the request socket open as a duplicate fd (> 2) in this CGI child, and a
+# forked descendant can write the show's PID into the response through it,
+# ahead of Content-type, which makes browsers show a blank page even though
+# the show starts. Close every fd > 2 first (that kills the duplicate
+# socket fd), then point fd 1 at /dev/null while we spawn children, and
+# restore fd 1 just before printing the response.
+import os as _os
+_os.closerange(3, 1024)
+import sys as _sys
+_sys.stdout.flush()
+_real_stdout_fd = _os.dup(1)
+_devnull_fd = _os.open(_os.devnull, _os.O_WRONLY)
+_os.dup2(_devnull_fd, 1)
+
 
 import pwd
 import grp
@@ -86,22 +101,26 @@ else:
     dirplay_path = playlist_dir
     
 if songplay:
-    os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-    os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
-    os.popen(shlex.quote(sys.executable) + ' ${SYNCHRONIZED_LIGHTS_HOME}/py/synchronized_lights.py --file=' + shlex.quote(playlist_dir + '/' + songplay) + ' &')
+    os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+    os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
+    os.popen(shlex.quote(sys.executable) + ' ${SYNCHRONIZED_LIGHTS_HOME}/py/synchronized_lights.py --file=' + shlex.quote(playlist_dir + '/' + songplay) + ' > /dev/null 2>&1 &')
 
 if message == 'Start':
     os.system('rm $SYNCHRONIZED_LIGHTS_HOME/config/state.cfg')
-    os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-    os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
-    os.popen("${SYNCHRONIZED_LIGHTS_HOME}/bin/start_playlist_loop " + playlist_dir + '/.playlist' + " &")
+    os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+    os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
+    os.popen("${SYNCHRONIZED_LIGHTS_HOME}/bin/start_playlist_loop " + playlist_dir + '/.playlist' + " > /dev/null 2>&1 &")
 
 if message == 'Start Once':
     os.system('rm $SYNCHRONIZED_LIGHTS_HOME/config/state.cfg')
-    os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-    os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
-    os.popen("${SYNCHRONIZED_LIGHTS_HOME}/bin/start_playlist_once " + playlist_dir + '/.playlist' + " &")
+    os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+    os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
+    os.popen("${SYNCHRONIZED_LIGHTS_HOME}/bin/start_playlist_once " + playlist_dir + '/.playlist' + " > /dev/null 2>&1 &")
 
+
+os.dup2(_real_stdout_fd, 1)
+os.close(_devnull_fd)
+os.close(_real_stdout_fd)
 print ("Content-type: text/html")
 print
 
@@ -285,8 +304,8 @@ if updown:
 if message:
 
     if message == "Stop":
-        os.system('pkill -f "bash $SYNCHRONIZED_LIGHTS_HOME/bin"')
-        os.system('pkill -f "python $SYNCHRONIZED_LIGHTS_HOME/py"')
+        os.system('pkill -f "[s]tart_music_and_lights|[p]lay_sms|[c]heck_sms" > /dev/null 2>&1')
+        os.system('pkill -f "[s]ynchronized_lights.py|[h]ardware_controller.py" > /dev/null 2>&1')
 
     if message == 'Edit Songs':
         checkedfiles = []
